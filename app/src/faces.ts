@@ -31,7 +31,13 @@ const arrows: Record<string, [string[], number]> = {
 
 export const allFaces = [...new Set([...horizontal, ...vertical, ...Object.values(expressions)])]
 
-export const faceUrl = (face: string) => `/img/${face}.jpg`
+// A random letter-key expression, never the one already showing
+export function randomExpression(current: string): string {
+  const choices = Object.values(expressions).filter(face => face !== current)
+  return choices[Math.floor(Math.random() * choices.length)]
+}
+
+export const faceUrl =(face: string) => `/img/${face}.jpg`
 
 // Returns the face to show after a key press, or undefined if the key isn't handled.
 // An arrow on the wrong axis (or from an expression) snaps back to centre;

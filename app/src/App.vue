@@ -20,10 +20,12 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { allFaces, centre, faceUrl, nextFace } from './faces'
+import { allFaces, centre, faceUrl, nextFace, randomExpression } from './faces'
 
 // Finger travel, in pixels, that moves the head one step
 const SWIPE_STEP = 20
+// Two taps within this many ms count as a double tap
+const DOUBLE_TAP_MS = 300
 
 const face = ref(centre)
 
@@ -72,8 +74,21 @@ const onTouchMove = (e: TouchEvent) => {
   else drag.y += steps * SWIPE_STEP
 }
 
+// Phones have no letter keys, so a double tap shows a random expression instead
+let lastTap = 0
+
 const onTouchEnd = () => {
+  const wasTap = drag !== null && drag.axis === null
   drag = null
+  if (!wasTap) return
+
+  const now = Date.now()
+  if (now - lastTap < DOUBLE_TAP_MS) {
+    face.value = randomExpression(face.value)
+    lastTap = 0
+  } else {
+    lastTap = now
+  }
 }
 
 onMounted(() => {
