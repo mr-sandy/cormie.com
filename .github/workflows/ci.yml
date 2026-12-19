@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: |
+            app/package-lock.json
+            infra/package-lock.json
+
+      - name: build site
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: test infra
+        working-directory: infra
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npx cdk synth --quiet
