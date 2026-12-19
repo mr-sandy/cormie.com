@@ -1,0 +1,84 @@
+name: deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  # One deploy at a time; let a running deploy finish rather than cancelling it half way.
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-west-2
+  # Created by the CormieCi stack; trusts only pushes to master of mr-sandy/cormie.com.
+  AWS_DEPLOY_ROLE_ARN: arn:aws:iam::828560234470:role/cormie-com-deploy-role
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: deploy master to cormie.com
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: |
+            app/package-lock.json
+            infra/package-lock.json
+
+      - name: cdk deploy
+        working-directory: infra
+        run: |
+          npm ci
+          npx cdk deploy --all --require-approval=never
+
+      - name: build site
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: resolve stack outputs
+        id: outputs
+        run: |
+          output() {
+            aws cloudformation describe-stacks --stack-name CormieWeb \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
+          }
+          echo "bucket=$(output BucketName)" >> "$GITHUB_OUTPUT"
+          echo "dist_id=$(output DistributionId)" >> "$GITHUB_OUTPUT"
+
+      - name: upload site
+        run: aws s3 sync app/dist/ s3://${{ steps.outputs.outputs.bucket }}/ --delete
+
+      - name: invalidate CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ steps.outputs.outputs.dist_id }} \
+            --paths '/*' \
+            --query 'Invalidation.Id' --output text
+
+      - name: smoke test
+        run: |
+          curl -fsS -D /tmp/headers -o /tmp/index.html https://cormie.com/
+          grep -iE '^via:.*cloudfront' /tmp/headers
+          curl -fsS -o /dev/null https://cormie.com/img/centre-1.jpg
+          test "$(curl -s -o /dev/null -w '%{http_code}' https://www.cormie.com/)" = "301"
