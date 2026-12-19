@@ -1,2 +1,4 @@
 node_modules
 cdk.out
+# The root .gitignore (a Visual Studio template) ignores bin/; the CDK entry point lives there
+!bin/
