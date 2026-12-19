@@ -1,101 +1,86 @@
 <template>
-  <div class="min-h-screen bg-gray-100 flex items-center justify-center">
-    <div class="bg-white p-8 rounded-xl shadow-md w-96">
-      <h1 class="text-2xl font-bold mb-6 text-center">Lambda Calculator</h1>
-      
-      <div class="space-y-4">
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Number 1</label>
-          <input 
-            v-model.number="num1" 
-            type="number" 
-            class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50"
-            placeholder="Enter first number"
-          />
-        </div>
-        
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Number 2</label>
-          <input 
-            v-model.number="num2" 
-            type="number" 
-            class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50"
-            placeholder="Enter second number"
-          />
-        </div>
-        
-        <button 
-          @click="calculateSum" 
-          :disabled="isLoading"
-          class="w-full bg-indigo-600 text-white py-2 rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-        >
-          {{ isLoading ? 'Calculating...' : 'Calculate Sum' }}
-        </button>
-        
-        <div 
-          v-if="result !== null" 
-          class="mt-4 p-4 bg-green-50 border border-green-200 rounded-md text-center"
-        >
-          <p class="text-green-800">
-            Sum: <span class="font-bold">{{ result }}</span>
-          </p>
-          <p class="text-sm text-green-600">{{ resultMessage }}</p>
-        </div>
-        
-        <div 
-          v-if="error" 
-          class="mt-4 p-4 bg-red-50 border border-red-200 rounded-md text-center"
-        >
-          <p class="text-red-800">{{ error }}</p>
-        </div>
-      </div>
-    </div>
+  <div
+    class="relative h-dvh bg-white touch-none select-none"
+    @touchstart="onTouchStart"
+    @touchmove="onTouchMove"
+    @touchend="onTouchEnd"
+    @touchcancel="onTouchEnd"
+  >
+    <p class="hidden [@media(pointer:fine)]:block absolute top-2 left-3 font-sans text-xs text-gray-500">
+      Use arrow keys or press other buttons
+    </p>
+    <img
+      :src="faceUrl(face)"
+      :alt="face"
+      draggable="false"
+      class="block h-full mx-auto object-contain"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import axios from 'axios'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { allFaces, centre, faceUrl, nextFace } from './faces'
 
-// Environment variable for API endpoint
-const API_ENDPOINT = import.meta.env.VITE_API_ENDPOINT || 'https://your-api-gateway-endpoint.com/api/calculator/add'
+// Finger travel, in pixels, that moves the head one step
+const SWIPE_STEP = 20
 
-// Reactive state variables
-const num1 = ref<number | null>(null)
-const num2 = ref<number | null>(null)
-const result = ref<number | null>(null)
-const resultMessage = ref<string>('')
-const isLoading = ref<boolean>(false)
-const error = ref<string | null>(null)
+const face = ref(centre)
 
-// Calculate sum method
-const calculateSum = async () => {
-  // Reset previous state
-  result.value = null
-  resultMessage.value = ''
-  error.value = null
-
-  // Validate inputs
-  if (num1.value === null || num2.value === null) {
-    error.value = 'Please enter both numbers'
-    return
-  }
-
-  isLoading.value = true
-
-  try {
-    const response = await axios.post(API_ENDPOINT, {
-      num1: num1.value,
-      num2: num2.value
-    })
-
-    result.value = response.data.sum
-    resultMessage.value = response.data.message
-  } catch (err) {
-    error.value = 'Failed to calculate sum. Please try again.'
-    console.error('Calculation error:', err)
-  } finally {
-    isLoading.value = false
-  }
+const show = (key: string) => {
+  const next = nextFace(face.value, key)
+  if (next) face.value = next
+  return next
 }
+
+const onKeyDown = (e: KeyboardEvent) => {
+  // Leave browser shortcuts like Cmd+R alone
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  if (show(e.key)) e.preventDefault()
+}
+
+// Dragging acts like holding the arrow keys: every SWIPE_STEP pixels moves one face,
+// so one long drag sweeps the head round. Drag right turns it right, drag up tilts it up.
+// The axis is fixed by the first step of each drag; dragging back reverses along it.
+let drag: { x: number, y: number, axis: 'x' | 'y' | null } | null = null
+
+const onTouchStart = (e: TouchEvent) => {
+  const t = e.changedTouches[0]
+  drag = { x: t.clientX, y: t.clientY, axis: null }
+}
+
+const onTouchMove = (e: TouchEvent) => {
+  if (!drag) return
+  const t = e.changedTouches[0]
+  const dx = t.clientX - drag.x
+  const dy = t.clientY - drag.y
+
+  if (!drag.axis) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_STEP) return
+    drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+  }
+
+  const delta = drag.axis === 'x' ? dx : dy
+  const steps = Math.trunc(delta / SWIPE_STEP)
+  for (let i = 0; i < Math.abs(steps); i++) {
+    if (drag.axis === 'x') show(steps > 0 ? 'ArrowRight' : 'ArrowLeft')
+    else show(steps > 0 ? 'ArrowDown' : 'ArrowUp')
+  }
+
+  // Move the reference point by the distance used, keeping any remainder
+  if (drag.axis === 'x') drag.x += steps * SWIPE_STEP
+  else drag.y += steps * SWIPE_STEP
+}
+
+const onTouchEnd = () => {
+  drag = null
+}
+
+onMounted(() => {
+  // Preload every photo so switching faces doesn't flicker
+  allFaces.forEach(f => { new Image().src = faceUrl(f) })
+  window.addEventListener('keydown', onKeyDown)
+})
+
+onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 </script>
