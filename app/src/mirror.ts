@@ -22,7 +22,9 @@ const TILT_SIGN = -1
 // How much each new frame counts towards the smoothed pose (0..1); lower is steadier but laggier
 const SMOOTHING = 0.35
 
-// The first moments after the camera starts are taken as the visitor's resting face
+// The first moments after the camera starts are taken as the visitor's resting face, and
+// the way their head is pointing then as straight ahead, since they've just pressed the
+// button and are probably looking at the screen. Restarting the camera recalibrates.
 const RESTING_MS = 1000
 
 // An expression has to be seen in this many frames running before the face changes to or from it
@@ -86,8 +88,8 @@ export async function startMirror(onFace: (face: string) => void): Promise<() =>
 
   let turn = 0
   let tilt = 0
-  let resting: Scores | undefined
-  let restingFrames: Scores[] = []
+  let resting: { scores: Scores, yaw: number, pitch: number } | undefined
+  let restingFrames: { scores: Scores, yaw: number, pitch: number }[] = []
   let restingStart: number | undefined
   // The expression showing (one of its takes), and the one waiting to settle
   let expression: string | undefined
@@ -109,8 +111,6 @@ export async function startMirror(onFace: (face: string) => void): Promise<() =>
     const [fx, fy, fz] = matrix.data.slice(8, 11)
     const yaw = Math.atan2(fx, fz) * 180 / Math.PI
     const pitch = Math.atan2(fy, Math.hypot(fx, fz)) * 180 / Math.PI
-    turn += (TURN_SIGN * yaw / TURN_STEP - turn) * SMOOTHING
-    tilt += (TILT_SIGN * pitch / TILT_STEP - tilt) * SMOOTHING
 
     const scores: Scores = Object.fromEntries(
       (result.faceBlendshapes[0]?.categories ?? [])
@@ -120,14 +120,22 @@ export async function startMirror(onFace: (face: string) => void): Promise<() =>
 
     if (!resting) {
       restingStart ??= performance.now()
-      restingFrames.push(scores)
+      restingFrames.push({ scores, yaw, pitch })
       if (performance.now() - restingStart >= RESTING_MS) {
-        resting = Object.fromEntries(Object.keys(scores).map(k =>
-          [k, restingFrames.reduce((sum, f) => sum + (f[k] ?? 0), 0) / restingFrames.length]))
+        const average = (value: (f: typeof restingFrames[number]) => number) =>
+          restingFrames.reduce((sum, f) => sum + value(f), 0) / restingFrames.length
+        resting = {
+          scores: Object.fromEntries(Object.keys(scores).map(k => [k, average(f => f.scores[k] ?? 0)])),
+          yaw: average(f => f.yaw),
+          pitch: average(f => f.pitch),
+        }
         restingFrames = []
       }
     } else {
-      const match = matchExpression(scores, resting)
+      turn += (TURN_SIGN * (yaw - resting.yaw) / TURN_STEP - turn) * SMOOTHING
+      tilt += (TILT_SIGN * (pitch - resting.pitch) / TILT_STEP - tilt) * SMOOTHING
+
+      const match = matchExpression(scores, resting.scores)
       if (match?.[0] === candidate?.[0]) candidateFrames++
       else {
         candidate = match
