@@ -45,9 +45,11 @@ async function createLandmarker(): Promise<FaceLandmarker> {
   }
 }
 
-// Starts the camera and calls onFace whenever the face to show changes.
+// Starts the camera and calls onFace whenever the head moves to a different photo or
+// expression. In between, the keyboard and touch controls still work: a face chosen by
+// hand stays until the head moves enough to change what the camera picks.
 // Resolves to a function that stops the camera again.
-export async function startMirror(getFace: () => string, onFace: (face: string) => void): Promise<() => void> {
+export async function startMirror(onFace: (face: string) => void): Promise<() => void> {
   // Ask for the camera first so the permission prompt doesn't wait on the model download
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -85,6 +87,7 @@ export async function startMirror(getFace: () => string, onFace: (face: string) 
   let turn = 0
   let tilt = 0
   let expression: string | undefined
+  let tracked: string | undefined
   let lastTime = -1
 
   const tick = () => {
@@ -111,8 +114,11 @@ export async function startMirror(getFace: () => string, onFace: (face: string) 
       expression = expressions.find(x => x.score(scores) > x.on)?.face
     }
 
-    const next = expression ?? faceForHead(turn, tilt, getFace())
-    if (next !== getFace()) onFace(next)
+    const next = expression ?? faceForHead(turn, tilt, tracked ?? '')
+    if (next !== tracked) {
+      tracked = next
+      onFace(next)
+    }
   }
   tick()
 

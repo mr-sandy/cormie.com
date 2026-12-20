@@ -127,7 +127,7 @@ const toggleMirror = async () => {
   mirror.value = 'starting'
   try {
     const { startMirror } = await import('./mirror')
-    stopMirror = await startMirror(() => face.value, f => { face.value = f })
+    stopMirror = await startMirror(f => { face.value = f })
     mirror.value = 'on'
   } catch (e) {
     console.error(e)
