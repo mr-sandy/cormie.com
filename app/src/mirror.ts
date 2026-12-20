@@ -3,6 +3,7 @@
 // so visitors who never press the camera button don't download any of it.
 
 import { FaceLandmarker, FilesetResolver, type Category } from '@mediapipe/tasks-vision'
+import { matchExpression, isExpressive, type Scores } from './expressions'
 import { faceForHead } from './faces'
 
 // Keep in step with the @mediapipe/tasks-vision version in package.json
@@ -21,19 +22,18 @@ const TILT_SIGN = -1
 // How much each new frame counts towards the smoothed pose (0..1); lower is steadier but laggier
 const SMOOTHING = 0.35
 
-// Expressions take over from head direction while held. Each switches on above its
-// first threshold and off below its second, so it doesn't flicker on the edge.
-const expressions: { face: string, score: (s: Record<string, number>) => number, on: number, off: number }[] = [
-  { face: 'gasp', score: s => s.jawOpen, on: 0.5, off: 0.3 },
-  { face: 'smile', score: s => (s.mouthSmileLeft + s.mouthSmileRight) / 2, on: 0.6, off: 0.4 },
-  { face: 'grr', score: s => (s.browDownLeft + s.browDownRight) / 2, on: 0.6, off: 0.4 },
-]
+// The first moments after the camera starts are taken as the visitor's resting face
+const RESTING_MS = 1000
 
-async function createLandmarker(): Promise<FaceLandmarker> {
+// An expression has to be seen in this many frames running before the face changes to or from it
+const SETTLE_FRAMES = 4
+
+// Also used by scripts/fingerprint-faces.mjs, in IMAGE mode, to read the photos
+export async function createLandmarker(runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO'): Promise<FaceLandmarker> {
   const fileset = await FilesetResolver.forVisionTasks(WASM_URL)
   const create = (delegate: 'GPU' | 'CPU') => FaceLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
-    runningMode: 'VIDEO',
+    runningMode,
     numFaces: 1,
     outputFaceBlendshapes: true,
     outputFacialTransformationMatrixes: true,
@@ -86,7 +86,13 @@ export async function startMirror(onFace: (face: string) => void): Promise<() =>
 
   let turn = 0
   let tilt = 0
+  let resting: Scores | undefined
+  let restingFrames: Scores[] = []
+  let restingStart: number | undefined
+  // The expression showing (one of its takes), and the one waiting to settle
   let expression: string | undefined
+  let candidate: string[] | undefined
+  let candidateFrames = 0
   let tracked: string | undefined
   let lastTime = -1
 
@@ -106,12 +112,30 @@ export async function startMirror(onFace: (face: string) => void): Promise<() =>
     turn += (TURN_SIGN * yaw / TURN_STEP - turn) * SMOOTHING
     tilt += (TILT_SIGN * pitch / TILT_STEP - tilt) * SMOOTHING
 
-    const scores = Object.fromEntries(
-      (result.faceBlendshapes[0]?.categories ?? []).map((c: Category) => [c.categoryName, c.score]),
+    const scores: Scores = Object.fromEntries(
+      (result.faceBlendshapes[0]?.categories ?? [])
+        .filter((c: Category) => isExpressive(c.categoryName))
+        .map((c: Category) => [c.categoryName, c.score]),
     )
-    const held = expressions.find(x => x.face === expression)
-    if (!held || held.score(scores) < held.off) {
-      expression = expressions.find(x => x.score(scores) > x.on)?.face
+
+    if (!resting) {
+      restingStart ??= performance.now()
+      restingFrames.push(scores)
+      if (performance.now() - restingStart >= RESTING_MS) {
+        resting = Object.fromEntries(Object.keys(scores).map(k =>
+          [k, restingFrames.reduce((sum, f) => sum + (f[k] ?? 0), 0) / restingFrames.length]))
+        restingFrames = []
+      }
+    } else {
+      const match = matchExpression(scores, resting)
+      if (match?.[0] === candidate?.[0]) candidateFrames++
+      else {
+        candidate = match
+        candidateFrames = 1
+      }
+      if (candidateFrames === SETTLE_FRAMES && !candidate?.includes(expression ?? '')) {
+        expression = candidate?.[Math.floor(Math.random() * candidate.length)]
+      }
     }
 
     const next = expression ?? faceForHead(turn, tilt, tracked ?? '')

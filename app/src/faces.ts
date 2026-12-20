@@ -29,11 +29,23 @@ const arrows: Record<string, [string[], number]> = {
   ArrowDown: [vertical, 1],
 }
 
-export const allFaces = [...new Set([...horizontal, ...vertical, ...Object.values(expressions)])]
+export const expressionFaces = Object.values(expressions)
+
+// Photos that are takes of the same expression, as far as face tracking can tell (their
+// fingerprints are 93% or more alike). Copying the visitor's face treats each set as a
+// single expression and shows any one of them.
+export const expressionTakes = [
+  ['aargh1', 'aargh2', 'aargh3', 'gasp', 'scream'],
+  ['cry', 'cry2', 'cry3'],
+  ['smile2', 'smile3'],
+  ['ooh', 'youwhat'],
+]
+
+export const allFaces = [...new Set([...horizontal, ...vertical, ...expressionFaces])]
 
 // A random letter-key expression, never the one already showing
 export function randomExpression(current: string): string {
-  const choices = Object.values(expressions).filter(face => face !== current)
+  const choices = expressionFaces.filter(face => face !== current)
   return choices[Math.floor(Math.random() * choices.length)]
 }
 
