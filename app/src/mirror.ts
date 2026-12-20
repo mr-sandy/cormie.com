@@ -19,7 +19,8 @@ const TILT_STEP = 5
 const TURN_SIGN = -1
 const TILT_SIGN = -1
 
-// How much each new frame counts towards the smoothed pose (0..1); lower is steadier but laggier
+// How much each new frame counts towards the smoothed pose and expression (0..1);
+// lower is steadier but laggier
 const SMOOTHING = 0.35
 
 // The first moments after the camera starts are taken as the visitor's resting face, and
@@ -28,7 +29,7 @@ const SMOOTHING = 0.35
 const RESTING_MS = 1000
 
 // An expression has to be seen in this many frames running before the face changes to or from it
-const SETTLE_FRAMES = 2
+const SETTLE_FRAMES = 3
 
 // Also used by scripts/fingerprint-faces.mjs, in IMAGE mode, to read the photos
 export async function createLandmarker(runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO'): Promise<FaceLandmarker> {
@@ -94,6 +95,7 @@ export async function startMirror(onFace: (face: string) => void, onCalibrated: 
   let restingStart: number | undefined
   // The expression showing (one of its takes), and the one waiting to settle
   let expression: string | undefined
+  let smoothed: Scores = {}
   let candidate: string[] | undefined
   let candidateFrames = 0
   let tracked: string | undefined
@@ -137,7 +139,12 @@ export async function startMirror(onFace: (face: string) => void, onCalibrated: 
       turn += (TURN_SIGN * (yaw - resting.yaw) / TURN_STEP - turn) * SMOOTHING
       tilt += (TILT_SIGN * (pitch - resting.pitch) / TILT_STEP - tilt) * SMOOTHING
 
-      const match = matchExpression(scores, resting.scores)
+      const rest = resting.scores
+      smoothed = Object.fromEntries(Object.keys(scores).map(k => {
+        const previous = smoothed[k] ?? rest[k]
+        return [k, previous + (scores[k] - previous) * SMOOTHING]
+      }))
+      const match = matchExpression(smoothed, rest)
       if (match?.[0] === candidate?.[0]) candidateFrames++
       else {
         candidate = match
