@@ -10,13 +10,13 @@ export type Scores = Record<string, number>
 
 // The face has to have changed this much from rest overall, so a slight expression
 // in a photo (like eh) isn't matched by a twitch...
-const MIN_CHANGE = 0.4
+const MIN_CHANGE = 0.25
 // ...point the same way as a photo's fingerprint (cosine similarity)...
-const MIN_SIMILARITY = 0.6
+const MIN_SIMILARITY = 0.5
 // ...be at least this much of that photo's strength...
-const MIN_STRENGTH = 0.35
+const MIN_STRENGTH = 0.2
 // ...and beat the next closest expression by this much
-const MIN_LEAD = 0.05
+const MIN_LEAD = 0.03
 
 // Gaze direction isn't an expression, and _neutral is a summary rather than a muscle
 export const isExpressive = (name: string) => name !== '_neutral' && !name.startsWith('eyeLook')

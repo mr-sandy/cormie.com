@@ -26,7 +26,7 @@ const SMOOTHING = 0.35
 const RESTING_MS = 1000
 
 // An expression has to be seen in this many frames running before the face changes to or from it
-const SETTLE_FRAMES = 4
+const SETTLE_FRAMES = 2
 
 // Also used by scripts/fingerprint-faces.mjs, in IMAGE mode, to read the photos
 export async function createLandmarker(runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO'): Promise<FaceLandmarker> {
