@@ -39,6 +39,22 @@ export function randomExpression(current: string): string {
 
 export const faceUrl =(face: string) => `/img/${face}.jpg`
 
+// How far past the halfway point between two photos the head has to go before the face
+// moves, so it doesn't flicker when the head sits right on a boundary
+const HYSTERESIS = 0.2
+
+// The face to show for a head pose, measured in photos along each line (fractional):
+// turn > 0 is towards the right-* photos, tilt > 0 towards the down-* photos.
+// There are no diagonal photos, so only the stronger of the two is used.
+export function faceForHead(turn: number, tilt: number, current: string): string {
+  const [line, offset] = Math.abs(turn) >= Math.abs(tilt) ? [horizontal, turn] : [vertical, tilt]
+  const target = line.indexOf(centre) + offset
+
+  const index = line.indexOf(current)
+  if (index !== -1 && Math.abs(target - index) < 0.5 + HYSTERESIS) return current
+  return line[Math.min(Math.max(Math.round(target), 0), line.length - 1)]
+}
+
 // Returns the face to show after a key press, or undefined if the key isn't handled.
 // An arrow on the wrong axis (or from an expression) snaps back to centre;
 // at the end of a line the face stays put.

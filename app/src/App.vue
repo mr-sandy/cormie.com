@@ -15,11 +15,22 @@
       draggable="false"
       class="block h-full mx-auto object-contain"
     />
+    <button
+      v-if="cameraAvailable"
+      type="button"
+      class="absolute bottom-3 right-3 rounded-full bg-white/80 px-3 py-1.5 font-sans text-xs text-gray-600 shadow disabled:opacity-60"
+      :disabled="mirror === 'starting'"
+      @touchstart.stop
+      @touchend.stop
+      @click="toggleMirror"
+    >
+      {{ mirrorLabel }}
+    </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { allFaces, centre, faceUrl, nextFace, randomExpression } from './faces'
 
 // Finger travel, in pixels, that moves the head one step
@@ -91,11 +102,47 @@ const onTouchEnd = () => {
   }
 }
 
+// Copying the visitor's head through their camera. Off until they ask for it, and the
+// face tracking code is only downloaded then.
+const cameraAvailable = !!navigator.mediaDevices?.getUserMedia
+const mirror = ref<'off' | 'starting' | 'on' | 'failed'>('off')
+let stopMirror: (() => void) | undefined
+
+const mirrorLabel = computed(() => ({
+  off: '📷 Copy me',
+  starting: 'Starting camera…',
+  on: '📷 Stop copying',
+  failed: 'Camera unavailable',
+})[mirror.value])
+
+const toggleMirror = async () => {
+  if (mirror.value === 'on') {
+    stopMirror?.()
+    stopMirror = undefined
+    mirror.value = 'off'
+    face.value = centre
+    return
+  }
+
+  mirror.value = 'starting'
+  try {
+    const { startMirror } = await import('./mirror')
+    stopMirror = await startMirror(() => face.value, f => { face.value = f })
+    mirror.value = 'on'
+  } catch (e) {
+    console.error(e)
+    mirror.value = 'failed'
+  }
+}
+
 onMounted(() => {
   // Preload every photo so switching faces doesn't flicker
   allFaces.forEach(f => { new Image().src = faceUrl(f) })
   window.addEventListener('keydown', onKeyDown)
 })
 
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeyDown)
+  stopMirror?.()
+})
 </script>
