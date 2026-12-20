@@ -29,12 +29,15 @@ const EXPRESSION_SMOOTHING = 0.6
 // button and are probably looking at the screen. Restarting the camera recalibrates.
 const RESTING_MS = 1000
 
-// An expression has to be seen in this many frames running before the face changes to or from it
+// An expression has to be seen in this many frames running before it shows, and gone for
+// this many before it ends; ending is slower so a held face doesn't blink out
 const SETTLE_FRAMES = 2
+const CLEAR_FRAMES = 6
 
-// Expressions are only matched with the head near straight ahead and nearly still: turning
-// skews the expression readings, and the expression photos all face forwards anyway.
-// Moving the head ends any expression showing, so the head direction takes over.
+// Expressions only start with the head near straight ahead and nearly still: turning skews
+// the expression readings, and the expression photos all face forwards anyway. Turning the
+// head away ends any expression showing, so the head direction takes over. Speed alone
+// doesn't end one, as pulling a face can make the head seem to move.
 const EXPRESSION_MAX_ANGLE = 12  // degrees from straight ahead
 const EXPRESSION_MAX_SPEED = 25  // degrees per second
 
@@ -102,7 +105,8 @@ export async function startMirror(onFace: (face: string) => void, onCalibrated: 
   let resting: { scores: Scores, yaw: number, pitch: number } | undefined
   let restingFrames: { scores: Scores, yaw: number, pitch: number }[] = []
   let restingStart: number | undefined
-  // The expression showing (one of its takes), and the one waiting to settle
+  // The expression showing (all its takes, and the one shown), and the one waiting to settle
+  let showing: string[] | undefined
   let expression: string | undefined
   let smoothed: Scores = {}
   let candidate: string[] | undefined
@@ -155,22 +159,26 @@ export async function startMirror(onFace: (face: string) => void, onCalibrated: 
         speed = moved / ((time - previous.time) / 1000)
       }
       previous = { turn, tilt, time }
-      const headSteady = speed < EXPRESSION_MAX_SPEED
-        && Math.hypot(turn * TURN_STEP, tilt * TILT_STEP) < EXPRESSION_MAX_ANGLE
+      const headAhead = Math.hypot(turn * TURN_STEP, tilt * TILT_STEP) < EXPRESSION_MAX_ANGLE
+      const headStill = speed < EXPRESSION_MAX_SPEED
 
       const rest = resting.scores
       smoothed = Object.fromEntries(Object.keys(scores).map(k => {
         const last = smoothed[k] ?? rest[k]
         return [k, last + (scores[k] - last) * EXPRESSION_SMOOTHING]
       }))
-      const match = headSteady ? matchExpression(smoothed, rest) : undefined
-      if (match?.[0] === candidate?.[0]) candidateFrames++
+      let match = headAhead ? matchExpression(smoothed, rest, showing) : undefined
+      // While the head moves, keep what's showing but don't start anything new
+      if (!headStill && match !== showing) match = match && showing
+
+      if (match === candidate) candidateFrames++
       else {
         candidate = match
         candidateFrames = 1
       }
-      if (candidateFrames === SETTLE_FRAMES && !candidate?.includes(expression ?? '')) {
-        expression = candidate?.[Math.floor(Math.random() * candidate.length)]
+      if (candidate !== showing && candidateFrames === (candidate ? SETTLE_FRAMES : CLEAR_FRAMES)) {
+        showing = candidate
+        expression = showing?.[Math.floor(Math.random() * showing.length)]
       }
     }
 

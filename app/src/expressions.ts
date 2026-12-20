@@ -8,15 +8,21 @@ import { expressionFaces, expressionTakes } from './faces'
 
 export type Scores = Record<string, number>
 
-// The face has to have changed this much from rest overall, so a slight expression
-// in a photo (like eh) isn't matched by a twitch...
-const MIN_CHANGE = 0.25
+// To start, the face has to have changed this much from rest overall, so a slight
+// expression in a photo (like eh) isn't matched by a twitch...
+const MIN_CHANGE = 0.2
 // ...point the same way as a photo's fingerprint (cosine similarity)...
 const MIN_SIMILARITY = 0.5
-// ...be at least this much of that photo's strength...
+// ...and be at least this much of that photo's strength
 const MIN_STRENGTH = 0.2
-// ...and beat the next closest expression by this much
-const MIN_LEAD = 0.03
+
+// Once showing, an expression stays while it still roughly matches, so it doesn't drop out
+// as the face relaxes a little or flick between photos that read alike (sad, hmph, grr2)...
+const KEEP_CHANGE = 0.1
+const KEEP_SIMILARITY = 0.35
+const KEEP_STRENGTH = 0.1
+// ...unless another expression matches better by this much
+const SWITCH_LEAD = 0.1
 
 // Gaze direction isn't an expression, and _neutral is a summary rather than a muscle
 export const isExpressive = (name: string) => name !== '_neutral' && !name.startsWith('eyeLook')
@@ -31,25 +37,33 @@ const targets = [
 
 const dot = (a: Scores, b: Scores) => Object.keys(b).reduce((sum, k) => sum + (a[k] ?? 0) * b[k], 0)
 
-// The takes of the expression the face is pulling, or undefined for none in particular
-export function matchExpression(live: Scores, resting: Scores): string[] | undefined {
+// The takes of the expression the face is pulling, or undefined for none in particular.
+// showing is the expression currently shown, as returned by an earlier call.
+export function matchExpression(live: Scores, resting: Scores, showing?: string[]): string[] | undefined {
   const change = Object.fromEntries(Object.keys(live).map(k => [k, live[k] - (resting[k] ?? 0)]))
   const changeSize = Math.sqrt(dot(change, change))
-  if (changeSize < MIN_CHANGE) return undefined
+  if (changeSize === 0) return undefined
 
   const ranked = targets.map(takes => {
     // An expression with several takes counts as close as its closest take
-    const best = Math.max(...takes.map(face => {
+    const closest = takes.map(face => {
       const p = prints[face]
       const printSize = dot(p, p)
-      const strength = dot(change, p) / printSize
-      return strength < MIN_STRENGTH ? -1 : dot(change, p) / (changeSize * Math.sqrt(printSize))
-    }))
-    return { takes, similarity: best }
+      return {
+        similarity: dot(change, p) / (changeSize * Math.sqrt(printSize)),
+        strength: dot(change, p) / printSize,
+      }
+    }).sort((a, b) => b.similarity - a.similarity)[0]
+    return { takes, ...closest }
   }).sort((a, b) => b.similarity - a.similarity)
 
-  const [first, second] = ranked
-  if (!first || first.similarity < MIN_SIMILARITY) return undefined
-  if (second && first.similarity - second.similarity < MIN_LEAD) return undefined
-  return first.takes
+  const starters = ranked.filter(r => changeSize >= MIN_CHANGE && r.strength >= MIN_STRENGTH && r.similarity >= MIN_SIMILARITY)
+
+  const kept = ranked.find(r => r.takes === showing)
+  if (kept && changeSize >= KEEP_CHANGE && kept.strength >= KEEP_STRENGTH && kept.similarity >= KEEP_SIMILARITY) {
+    const rival = starters.find(r => r !== kept)
+    if (!rival || rival.similarity - kept.similarity < SWITCH_LEAD) return kept.takes
+  }
+
+  return starters[0]?.takes
 }
