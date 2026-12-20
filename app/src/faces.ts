@@ -29,15 +29,43 @@ const arrows: Record<string, [string[], number]> = {
   ArrowDown: [vertical, 1],
 }
 
-export const allFaces = [...new Set([...horizontal, ...vertical, ...Object.values(expressions)])]
+export const expressionFaces = Object.values(expressions)
+
+// Photos that are takes of the same expression, as far as face tracking can tell (their
+// fingerprints are 93% or more alike). Copying the visitor's face treats each set as a
+// single expression and shows any one of them.
+export const expressionTakes = [
+  ['aargh1', 'aargh2', 'aargh3', 'gasp', 'scream'],
+  ['cry', 'cry2', 'cry3'],
+  ['smile2', 'smile3'],
+  ['ooh', 'youwhat'],
+]
+
+export const allFaces = [...new Set([...horizontal, ...vertical, ...expressionFaces])]
 
 // A random letter-key expression, never the one already showing
 export function randomExpression(current: string): string {
-  const choices = Object.values(expressions).filter(face => face !== current)
+  const choices = expressionFaces.filter(face => face !== current)
   return choices[Math.floor(Math.random() * choices.length)]
 }
 
 export const faceUrl =(face: string) => `/img/${face}.jpg`
+
+// How far past the halfway point between two photos the head has to go before the face
+// moves, so it doesn't flicker when the head sits right on a boundary
+const HYSTERESIS = 0.2
+
+// The face to show for a head pose, measured in photos along each line (fractional):
+// turn > 0 is towards the right-* photos, tilt > 0 towards the down-* photos.
+// There are no diagonal photos, so only the stronger of the two is used.
+export function faceForHead(turn: number, tilt: number, current: string): string {
+  const [line, offset] = Math.abs(turn) >= Math.abs(tilt) ? [horizontal, turn] : [vertical, tilt]
+  const target = line.indexOf(centre) + offset
+
+  const index = line.indexOf(current)
+  if (index !== -1 && Math.abs(target - index) < 0.5 + HYSTERESIS) return current
+  return line[Math.min(Math.max(Math.round(target), 0), line.length - 1)]
+}
 
 // Returns the face to show after a key press, or undefined if the key isn't handled.
 // An arrow on the wrong axis (or from an expression) snaps back to centre;
