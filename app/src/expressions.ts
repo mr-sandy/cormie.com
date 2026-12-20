@@ -22,7 +22,7 @@ const KEEP_CHANGE = 0.1
 const KEEP_SIMILARITY = 0.35
 const KEEP_STRENGTH = 0.1
 // ...unless another expression matches better by this much
-const SWITCH_LEAD = 0.1
+const SWITCH_LEAD = 0.03
 
 // Gaze direction isn't an expression, and _neutral is a summary rather than a muscle
 export const isExpressive = (name: string) => name !== '_neutral' && !name.startsWith('eyeLook')
