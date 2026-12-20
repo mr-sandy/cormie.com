@@ -105,18 +105,19 @@ const onTouchEnd = () => {
 // Copying the visitor's head through their camera. Off until they ask for it, and the
 // face tracking code is only downloaded then.
 const cameraAvailable = !!navigator.mediaDevices?.getUserMedia
-const mirror = ref<'off' | 'starting' | 'on' | 'failed'>('off')
+const mirror = ref<'off' | 'starting' | 'calibrating' | 'on' | 'failed'>('off')
 let stopMirror: (() => void) | undefined
 
 const mirrorLabel = computed(() => ({
   off: '📷 Copy me',
   starting: 'Starting camera…',
+  calibrating: 'Look at the screen…',
   on: '📷 Stop copying',
   failed: 'Camera unavailable',
 })[mirror.value])
 
 const toggleMirror = async () => {
-  if (mirror.value === 'on') {
+  if (mirror.value === 'calibrating' || mirror.value === 'on') {
     stopMirror?.()
     stopMirror = undefined
     mirror.value = 'off'
@@ -127,8 +128,11 @@ const toggleMirror = async () => {
   mirror.value = 'starting'
   try {
     const { startMirror } = await import('./mirror')
-    stopMirror = await startMirror(f => { face.value = f })
-    mirror.value = 'on'
+    stopMirror = await startMirror(
+      f => { face.value = f },
+      () => { mirror.value = 'on' },
+    )
+    if (mirror.value === 'starting') mirror.value = 'calibrating'
   } catch (e) {
     console.error(e)
     mirror.value = 'failed'

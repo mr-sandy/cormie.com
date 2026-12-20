@@ -50,8 +50,9 @@ export async function createLandmarker(runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO')
 // Starts the camera and calls onFace whenever the head moves to a different photo or
 // expression. In between, the keyboard and touch controls still work: a face chosen by
 // hand stays until the head moves enough to change what the camera picks.
+// onCalibrated is called once the resting face and straight-ahead angle have been taken.
 // Resolves to a function that stops the camera again.
-export async function startMirror(onFace: (face: string) => void): Promise<() => void> {
+export async function startMirror(onFace: (face: string) => void, onCalibrated: () => void): Promise<() => void> {
   // Ask for the camera first so the permission prompt doesn't wait on the model download
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -130,6 +131,7 @@ export async function startMirror(onFace: (face: string) => void): Promise<() =>
           pitch: average(f => f.pitch),
         }
         restingFrames = []
+        onCalibrated()
       }
     } else {
       turn += (TURN_SIGN * (yaw - resting.yaw) / TURN_STEP - turn) * SMOOTHING
