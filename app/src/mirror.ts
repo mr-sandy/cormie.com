@@ -19,9 +19,10 @@ const TILT_STEP = 5
 const TURN_SIGN = -1
 const TILT_SIGN = -1
 
-// How much each new frame counts towards the smoothed pose and expression (0..1);
-// lower is steadier but laggier
+// How much each new frame counts towards the smoothed readings (0..1); lower is steadier
+// but laggier. Expressions are lighter so they show quickly; settling (below) stops flicker.
 const SMOOTHING = 0.35
+const EXPRESSION_SMOOTHING = 0.6
 
 // The first moments after the camera starts are taken as the visitor's resting face, and
 // the way their head is pointing then as straight ahead, since they've just pressed the
@@ -29,7 +30,13 @@ const SMOOTHING = 0.35
 const RESTING_MS = 1000
 
 // An expression has to be seen in this many frames running before the face changes to or from it
-const SETTLE_FRAMES = 3
+const SETTLE_FRAMES = 2
+
+// Expressions are only matched with the head near straight ahead and nearly still: turning
+// skews the expression readings, and the expression photos all face forwards anyway.
+// Moving the head ends any expression showing, so the head direction takes over.
+const EXPRESSION_MAX_ANGLE = 12  // degrees from straight ahead
+const EXPRESSION_MAX_SPEED = 25  // degrees per second
 
 // Also used by scripts/fingerprint-faces.mjs, in IMAGE mode, to read the photos
 export async function createLandmarker(runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO'): Promise<FaceLandmarker> {
@@ -90,6 +97,8 @@ export async function startMirror(onFace: (face: string) => void, onCalibrated: 
 
   let turn = 0
   let tilt = 0
+  let speed = 0
+  let previous: { turn: number, tilt: number, time: number } | undefined
   let resting: { scores: Scores, yaw: number, pitch: number } | undefined
   let restingFrames: { scores: Scores, yaw: number, pitch: number }[] = []
   let restingStart: number | undefined
@@ -139,12 +148,22 @@ export async function startMirror(onFace: (face: string) => void, onCalibrated: 
       turn += (TURN_SIGN * (yaw - resting.yaw) / TURN_STEP - turn) * SMOOTHING
       tilt += (TILT_SIGN * (pitch - resting.pitch) / TILT_STEP - tilt) * SMOOTHING
 
+      // Measured on the smoothed pose, so tracking jitter doesn't read as movement
+      const time = performance.now()
+      if (previous && time > previous.time) {
+        const moved = Math.hypot((turn - previous.turn) * TURN_STEP, (tilt - previous.tilt) * TILT_STEP)
+        speed = moved / ((time - previous.time) / 1000)
+      }
+      previous = { turn, tilt, time }
+      const headSteady = speed < EXPRESSION_MAX_SPEED
+        && Math.hypot(turn * TURN_STEP, tilt * TILT_STEP) < EXPRESSION_MAX_ANGLE
+
       const rest = resting.scores
       smoothed = Object.fromEntries(Object.keys(scores).map(k => {
-        const previous = smoothed[k] ?? rest[k]
-        return [k, previous + (scores[k] - previous) * SMOOTHING]
+        const last = smoothed[k] ?? rest[k]
+        return [k, last + (scores[k] - last) * EXPRESSION_SMOOTHING]
       }))
-      const match = matchExpression(smoothed, rest)
+      const match = headSteady ? matchExpression(smoothed, rest) : undefined
       if (match?.[0] === candidate?.[0]) candidateFrames++
       else {
         candidate = match
