@@ -26,12 +26,19 @@
     >
       {{ mirrorLabel }}
     </button>
+    <DebugPanel v-if="debug" :readings="readings" :status="mirror" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { allFaces, centre, faceUrl, nextFace, randomExpression } from './faces'
+import type { MirrorReadings } from './mirror'
+
+// ?debug in the URL shows how the camera is reading the face, with settings to tune it
+const debug = new URLSearchParams(location.search).has('debug')
+const DebugPanel = defineAsyncComponent(() => import('./DebugPanel.vue'))
+const readings = shallowRef<MirrorReadings>()
 
 // Finger travel, in pixels, that moves the head one step
 const SWIPE_STEP = 20
@@ -47,8 +54,9 @@ const show = (key: string) => {
 }
 
 const onKeyDown = (e: KeyboardEvent) => {
-  // Leave browser shortcuts like Cmd+R alone
+  // Leave browser shortcuts like Cmd+R, and keys meant for the debug sliders, alone
   if (e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.target instanceof HTMLInputElement) return
   if (show(e.key)) e.preventDefault()
 }
 
@@ -121,6 +129,7 @@ const toggleMirror = async () => {
     stopMirror?.()
     stopMirror = undefined
     mirror.value = 'off'
+    readings.value = undefined
     face.value = centre
     return
   }
@@ -128,10 +137,11 @@ const toggleMirror = async () => {
   mirror.value = 'starting'
   try {
     const { startMirror } = await import('./mirror')
-    stopMirror = await startMirror(
-      f => { face.value = f },
-      () => { mirror.value = 'on' },
-    )
+    stopMirror = await startMirror({
+      onFace: f => { face.value = f },
+      onCalibrated: () => { mirror.value = 'on' },
+      onReadings: debug ? r => { readings.value = r } : undefined,
+    })
     if (mirror.value === 'starting') mirror.value = 'calibrating'
   } catch (e) {
     console.error(e)

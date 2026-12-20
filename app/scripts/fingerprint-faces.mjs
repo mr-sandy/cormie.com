@@ -2,7 +2,8 @@
 // scores differ from the centre photo) to src/face-fingerprints.json, for matching the
 // visitor's expressions. Re-run with `npm run fingerprints` after changing the photos.
 // MediaPipe only runs in a browser, so this serves the app with Vite and reads the photos
-// in headless Chrome.
+// in headless Chrome. It reads them in VIDEO mode, as the live camera is, since that scores
+// faces noticeably differently from IMAGE mode.
 
 import { writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
@@ -20,13 +21,18 @@ try {
     const { createLandmarker } = await import('/src/mirror.ts')
     const { centre, expressionFaces, faceUrl } = await import('/src/faces.ts')
     const { isExpressive } = await import('/src/expressions.ts')
-    const landmarker = await createLandmarker('IMAGE')
+    const landmarker = await createLandmarker('VIDEO')
 
+    // Each photo is shown as a run of video frames, so the tracking settles on it
+    const FRAMES = 30
+    let time = 0
     const read = async face => {
       const img = new Image()
       img.src = faceUrl(face)
       await img.decode()
-      const categories = landmarker.detect(img).faceBlendshapes[0]?.categories
+      let result
+      for (let i = 0; i < FRAMES; i++) result = landmarker.detectForVideo(img, time += 33)
+      const categories = result.faceBlendshapes[0]?.categories
       if (!categories) throw new Error(`No face found in ${face}`)
       return Object.fromEntries(categories.filter(c => isExpressive(c.categoryName)).map(c => [c.categoryName, c.score]))
     }
